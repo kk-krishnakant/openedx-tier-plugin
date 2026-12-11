@@ -16,3 +16,9 @@ def plugin_settings(settings):
     settings.TIER_SHOW_TO_LEARNERS = getattr(settings, "TIER_SHOW_TO_LEARNERS", False)
     # Wait this long after a grade change before recomputing (merges bursts of changes).
     settings.TIER_DEBOUNCE_SECONDS = getattr(settings, "TIER_DEBOUNCE_SECONDS", 60)
+    # Qualified-group matching. A learner is compared only once their CPF (0-1) reaches MIN_CPF; they "match" when the
+    # similarity (0-1, average of the K closest qualified profiles) reaches THRESHOLD. Needs MIN_COHORT profiles.
+    settings.TIER_MATCH_MIN_CPF = getattr(settings, "TIER_MATCH_MIN_CPF", 0.50)
+    settings.TIER_MATCH_THRESHOLD = getattr(settings, "TIER_MATCH_THRESHOLD", 0.80)
+    settings.TIER_MATCH_K = getattr(settings, "TIER_MATCH_K", 5)
+    settings.TIER_MATCH_MIN_COHORT = getattr(settings, "TIER_MATCH_MIN_COHORT", 5)

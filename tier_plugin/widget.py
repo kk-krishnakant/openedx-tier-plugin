@@ -22,6 +22,11 @@ PANEL_HTML = """<div id="tp-root" class="tp">
 .tp .note.warn{border-color:var(--warn)}.tp .note.good{border-color:var(--ok)}.tp .note b{display:block}
 .tp .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:0 16px}
 .tp .next{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:14px}
+.tp .path{border:1px solid var(--line);border-radius:10px;padding:4px 14px 12px;margin-top:6px}
+.tp .meter{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin:6px 0}.tp .meter i{display:block;height:100%;background:var(--info)}
+.tp .gap{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}.tp .gap b{font-weight:600}
+.tp .prem{border:1px solid var(--ok);border-radius:8px;background:var(--card);padding:8px 12px;margin:8px 0}.tp .prem b{display:block}
+.tp .prem a{color:var(--info);font-weight:600}.tp .tag{display:inline-block;font-size:11px;border:1px solid var(--ok);color:var(--ok);border-radius:10px;padding:0 8px;margin-left:6px;vertical-align:middle}
 .tp .pick{display:block;margin:6px 0;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);font:inherit;cursor:pointer;text-align:left}
 </style>
 <div id="tp-body" aria-live="polite"><p class="mut">Loading your progress...</p></div>
@@ -41,6 +46,34 @@ PANEL_HTML = """<div id="tp-root" class="tp">
   }
   function show(msg){body.textContent='';body.appendChild(el('p','mut',msg));tellParent();}
   function stat(value,label,sub){var s=el('div','stat');s.appendChild(el('b','',value));s.appendChild(el('span','',label));if(sub){s.appendChild(el('br'));s.appendChild(el('span','',sub));}return s;}
+  function safeUrl(u){return /^(https?:\/\/|\/)/.test(u||'')?u:'';}
+  function pathway(p){
+    var box=el('div','path'); box.appendChild(el('h4','','Learners like you'));
+    box.appendChild(el('b','',p.headline));
+    if(p.state==='locked'){
+      if(p.cpf_now!==null&&p.cpf_needed){var m=el('div','meter'),i=el('i');i.style.width=Math.min(100,Math.round(100*p.cpf_now/p.cpf_needed))+'%';m.appendChild(i);box.appendChild(m);}
+      box.appendChild(el('p','mut small',p.note)); body.appendChild(box); return;
+    }
+    var m2=el('div','meter'),i2=el('i');i2.style.width=Math.min(100,Math.round(p.similarity))+'%';m2.appendChild(i2);box.appendChild(m2);
+    if(p.source_note) box.appendChild(el('p','mut small',p.source_note));
+    if(p.gaps.length){
+      box.appendChild(el('h4','','Where the qualified group is ahead'));
+      p.gaps.forEach(function(g){var n=el('div','note');var r=el('div','gap');r.appendChild(el('b','',g.label));r.appendChild(el('span','','you '+g.you+g.unit+'  |  group '+g.group+g.unit));n.appendChild(r);if(g.advice)n.appendChild(el('span','',g.advice));box.appendChild(n);});
+    }
+    if(p.subject_gaps.length){
+      box.appendChild(el('h4','','Subjects to work on'));
+      p.subject_gaps.forEach(function(g){var n=el('div','note');var r=el('div','gap');r.appendChild(el('b','',g.subject));r.appendChild(el('span','',(g.you===null?'not started':'you '+g.you+'%')+'  |  group '+g.group+'%'));n.appendChild(r);box.appendChild(n);});
+    }
+    if(p.premium.length){
+      box.appendChild(el('h4','','Recommended for you'));
+      p.premium.forEach(function(x){
+        var c=el('div','prem');var t=el('b','',x.title);t.appendChild(el('span','tag','Premium'));c.appendChild(t);
+        if(x.description)c.appendChild(el('span','small',x.description));
+        var u=safeUrl(x.url); if(u){c.appendChild(el('br'));var a=el('a','','View');a.href=u;a.target='_blank';a.rel='noopener noreferrer';c.appendChild(a);}
+        box.appendChild(c);});
+    }
+    box.appendChild(el('p','mut small',p.note)); body.appendChild(box);
+  }
   function render(d){
     body.textContent='';
     body.appendChild(el('div','mut small',d.exam_label));
@@ -63,6 +96,7 @@ PANEL_HTML = """<div id="tp-root" class="tp">
       if(dr.cap_note){body.appendChild(el('div','note warn',dr.cap_note));}
       if(dr.benchmark_note){body.appendChild(el('p','mut small',dr.benchmark_note));}
     }
+    if(d.pathway){pathway(d.pathway);}
     body.appendChild(el('h4','','Alerts'));
     if(!d.alerts.length) body.appendChild(el('p','mut','No alerts right now.'));
     d.alerts.forEach(function(n){var b=el('div','note '+n.level);b.appendChild(el('b','',n.title));b.appendChild(el('span','',n.text));body.appendChild(b);});

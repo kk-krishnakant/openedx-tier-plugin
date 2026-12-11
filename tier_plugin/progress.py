@@ -57,6 +57,44 @@ def _drivers(explanation):
     return helping[:3], holding[:3]
 
 
+SOURCE_NOTE = {
+    "synthetic": "Compared with a sample group of strong study patterns (example data, not real exam results).",
+    "verified": "Compared with learners who cleared this exam.",
+    "mixed": "Compared with learners who cleared this exam and a sample group of strong study patterns.",
+}
+PATHWAY_DISCLAIMER = "This compares study habits and scores. It does not promise any exam result."
+
+
+def _pathway(match, premium):
+    """The 'learners like you' section, or None when there is nothing to show yet.
+    match is StudentTier.match (see match.py); premium is the list of suggested PremiumContent items."""
+    if not match or match.get("state") in (None, "no_cohort"):
+        return None
+    state = match["state"]
+    out = {"state": state, "similarity": match.get("similarity"), "threshold": match.get("threshold"),
+           "cpf_now": match.get("cpf_now"), "cpf_needed": match.get("cpf_needed"), "headline": "", "note": "",
+           "source_note": SOURCE_NOTE.get(match.get("cohort_source") or "", ""), "gaps": [], "subject_gaps": [], "premium": []}
+    if state == "locked":
+        now = match.get("cpf_now")
+        out["headline"] = "Reach a CPF of %d to unlock this comparison" % round(match["cpf_needed"])
+        out["note"] = ("You are at %d now." % round(now)) if now is not None else "Complete a graded quiz to get your CPF."
+        out["source_note"] = ""
+        return out
+    for g in match.get("gaps", []):
+        label, advice, _ = FEATURE_INFO.get(g["feature"], (g["feature"], "", ""))
+        out["gaps"].append({"label": label, "you": g["you"], "group": g["group"], "unit": g["unit"], "advice": advice})
+    out["subject_gaps"] = list(match.get("subject_gaps", []))
+    if state == "matched":
+        out["headline"] = "Your study pattern is %d%% similar to the qualified group" % round(match["similarity"])
+        out["note"] = PATHWAY_DISCLAIMER
+        out["premium"] = list(premium or [])
+    else:
+        out["headline"] = "Your study pattern is %d%% similar to the qualified group (%d%% needed to match)" % (
+            round(match["similarity"]), match["threshold"])
+        out["note"] = "Closing the gaps above moves you closer. " + PATHWAY_DISCLAIMER
+    return out
+
+
 def _days_since_active(recency_score):
     if not recency_score or recency_score <= 0:
         return None
@@ -68,7 +106,7 @@ def _note(level, title, text):
 
 
 def build_progress(*, exam, features, subject_scores, updated_at=None, course_id="", tier=None, show_tier=False,
-                   score=None, model_version="", explanation=None):
+                   score=None, model_version="", explanation=None, match=None, premium=None):
     profile = get_profile(exam)
     subjects = profile["subjects"]
     f = features or {}
@@ -150,6 +188,7 @@ def build_progress(*, exam, features, subject_scores, updated_at=None, course_id
         "consistency": {"active_weeks_pct": overall["active_weeks_pct"], "days_since_active": days_idle},
         "next_step": next_step,
         "tier": None,
+        "pathway": None,
     }
     if show_tier and tier:
         out["tier"] = {"name": tier, "meaning": TIER_TEXT.get(tier, "")}
@@ -176,6 +215,7 @@ def build_progress(*, exam, features, subject_scores, updated_at=None, course_id
             out["drivers"] = {"helping": helping, "holding_back": holding,
                               "benchmark_note": "Points compare you with a benchmark learner (average scores, studies in half the weeks)." if composite else "",
                               "cap_note": cap_reason(f, tier) if composite else None}
+            out["pathway"] = _pathway(match, premium)  # shown with the CPF, so only when the tier is shown
     return out
 
 
@@ -229,9 +269,14 @@ def progress_for(user, course_id):
             row = None
     if row is None:
         return None
+    premium = []
+    if (row.match or {}).get("state") == "matched":
+        from .match import premium_for
+        premium = premium_for(row.course_id, row.subject_scores, get_profile(row.exam)["subjects"])
     return build_progress(
         exam=row.exam, features=row.features, subject_scores=row.subject_scores,
         updated_at=row.updated_at, course_id=row.course_id, tier=row.tier,
         show_tier=getattr(settings, "TIER_SHOW_TO_LEARNERS", False),
         score=row.score, model_version=row.model_version, explanation=row.explanation,
+        match=row.match, premium=premium,
     )

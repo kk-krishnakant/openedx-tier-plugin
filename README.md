@@ -1,4 +1,4 @@
-# openedx-tier-plugin v0.5 (GATE CSE and UGC NET CS)
+# openedx-tier-plugin v0.6 (GATE CSE and UGC NET CS)
 
 Gives every learner a tier per course. Runs inside the LMS of an Open edX site installed with Tutor.
 Inputs come from Open edX itself (grades, attempts, activity), not from school records.
@@ -52,10 +52,10 @@ hooks.Filters.ENV_PATCHES.add_item((
 tutor config save --append OPENEDX_EXTRA_PIP_REQUIREMENTS="git+https://github.com/YOU/openedx-tier-plugin.git@main"
 tutor images build openedx
 tutor local launch
-tutor local run lms ./manage.py lms showmigrations tier_plugin      # expect 0001 and 0002 ticked
+tutor local run lms ./manage.py lms showmigrations tier_plugin      # expect 0001 to 0004 ticked
 tutor local run lms ./manage.py lms compute_tiers --course-id course-v1:TestOrg+GATE101+gate_2026
 ```
-Upgrading from v0.1: the same commands; migration 0002 adds two columns.
+Upgrading from an older version: the same commands (pin the new commit, rebuild the openedx image, launch). Migration 0004 adds the qualified-group tables.
 
 ## Train your own model
 ```
@@ -97,6 +97,36 @@ what is helping the learner and what is holding them back, each with points and 
   Missing or malformed explanation entries are ignored; the tier still works. Add advice text for new feature names in `progress.FEATURE_INFO`.
 - Stored in `StudentTier.explanation` (migration 0003). The composite breakdown is also computed from the stored inputs when the field is empty.
 
+## Qualified group and premium suggestions (new in v0.6)
+Idea: learners whose study pattern looks like the pattern of learners who succeeded get content recommended that those learners used.
+
+How it works (all in `match.py`):
+1. **The qualified group** is a table of study patterns (`QualifiedProfile`, Django admin). Each row is 12 numbers (quiz level, balance, syllabus coverage,
+   weekly routine, days studied, trend, breaks, quizzes done, retrying mistakes, videos and reading, videos, recency) plus subject scores. No name, no age, no education.
+   - `source = synthetic`: made-up learners. `seed_qualified_cohort` simulates learners from the personas, computes their CPF like a real learner's, and keeps those that are **Tier 1 and at or above `--min-cpf`** (default 0.70).
+   - `source = verified`: a real learner who really cleared the exam. In the Django admin, select their Student tier rows and run **Mark as cleared the exam**. Only do this with the learner's consent.
+2. **The trigger.** A learner is compared only after their CPF reaches `TIER_MATCH_MIN_CPF` (default 0.50). Below it the panel shows "Reach a CPF of 50 to unlock this comparison".
+3. **The match.** similarity = 1 - (weighted average difference of the 12 numbers) / 0.40, so an average gap of 40 points on the 0-100 scale means 0%. The learner's value is the average over the 5 closest profiles (`TIER_MATCH_K`).
+   At `TIER_MATCH_THRESHOLD` (default 0.80) or above they **match**. Needs at least `TIER_MATCH_MIN_COHORT` (5) profiles, else nothing is shown.
+4. **What the learner sees** ("Learners like you"): the similarity, where the group is ahead (you vs group), subjects to work on, and, only when matched, the **premium items** from `PremiumContent`.
+   Items for subjects the learner is already strong in (75% or more) are left out; items for weak or not-started subjects come first.
+
+```
+tutor local run lms ./manage.py lms seed_qualified_cohort --exam gate_cse --min-cpf 0.70 --course-id course-v1:TestOrg+CS101+gate_2026
+tutor local run lms ./manage.py lms seed_qualified_cohort --exam ugc_net_cs --min-cpf 0.70 --course-id course-v1:TestOrg+NET101+net_2026
+tutor local run lms ./manage.py lms flag_qualified --course-id course-v1:TestOrg+CS101+gate_2026 --min-cpf 0.70     # optional: dummy learners above the bar join the group
+tutor local run lms ./manage.py lms recompute_matches                                                        # after any change to the group or the settings
+```
+`--course-id` on `seed_qualified_cohort` also adds demo premium items (2 for everyone, 1 per subject). They are placeholders: edit them in the Django admin (**Premium contents**: title, description, subject, link, order, active) and point the link to your real content or sales page.
+**Tagging does not lock anything.** Gating (paid track, cohort) is still done in Open edX; this only decides what is suggested.
+
+Be honest about what it means:
+- With synthetic data the group is "learners with a high CPF", so a match mostly says "your habits look like those of high-CPF learners". The panel says so ("example data, not real exam results"). It becomes meaningful only when real learners who cleared the exam are marked as qualified and the synthetic rows are set inactive.
+- Similarity compares habits and scores. It does not predict or promise an exam result, and the panel says that too.
+- Suggesting paid content to learners is a commercial decision: keep the wording plain and do not use the match as a claim about their chances.
+- Real learners' numbers in the group are personal data used for a new purpose: get consent, keep the link to the learner so a row can be deleted on request (deleting the learner keeps the numbers but removes the link, delete the row too if they ask).
+- Check by group (for example by first language or region) that matching does not favour or exclude a group before relying on it.
+
 ## Dummy learners
 ```
 tutor local run lms ./manage.py lms seed_dummy_learners --course-id course-v1:TestOrg+GATE101+gate_2026 --count 24
@@ -116,7 +146,7 @@ Dummy data tests the pipeline and the screens. It cannot tell you whether the mo
 - `GET /api/tier/v1/me/?course_id=...` the learner's own tier, only when `TIER_SHOW_TO_LEARNERS = True`.
 
 ## Notes
-- Tested here: feature maths (against hand-worked numbers), migrations, backends, service (43 tests, including a table that checks each dummy study pattern lands in a believable tier). Not tested inside a live Open edX: the database queries in `collect_features` and the grade signal. Check with the commands above.
+- Tested here: feature maths (against hand-worked numbers), migrations, backends, service (82 tests, including a table that checks each dummy study pattern lands in a believable tier). Not tested inside a live Open edX: the database queries in `collect_features` and the grade signal. Check with the commands above.
 - The composite backend has two guard rails found while testing with dummy learners: a weighted score under 40% is always Tier 3, and Tier 1 needs at least half the subjects attempted (`composite-v1`).
 - The panel was tested in Chromium against a mock server (light, dark, phone width; no console errors). Not tested: inside the Learning MFE, whose iframe or Content-Security-Policy settings may block the script. If the panel stays on "Loading", use the standalone page.
 - Content and video completion come from Open edX's completion records (`BlockCompletion`). Its import path differs between versions, so the plugin tries two; if neither exists the two inputs stay 0 and a warning is logged. Check with `compute_tiers` and the admin that they are not all 0.

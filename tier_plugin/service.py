@@ -1,4 +1,5 @@
 from . import features as features_module
+from . import match as match_module
 from .exams import exam_for_course
 from .model_adapter import get_backend
 from .models import StudentTier
@@ -26,6 +27,7 @@ def compute_and_save(user, course_key):
             "features": features,
             "subject_scores": subject_scores,
             "explanation": prediction.explanation or [],
+            "match": match_module.compute_match(exam, user.id, features, subject_scores, prediction.score),
             "model_version": prediction.version,
         },
     )

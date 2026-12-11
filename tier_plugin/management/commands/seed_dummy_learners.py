@@ -15,7 +15,7 @@ from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
-from tier_plugin import dummy, features
+from tier_plugin import dummy, features, match
 from tier_plugin.exams import exam_for_course
 from tier_plugin.model_adapter import get_backend
 from tier_plugin.models import StudentTier
@@ -64,7 +64,8 @@ class Command(BaseCommand):
             StudentTier.objects.update_or_create(
                 user=user, course_id=course_id,
                 defaults=dict(exam=exam, tier=pred.tier, score=pred.score, features=f,
-                              subject_scores=subject_scores, explanation=pred.explanation or [], model_version=pred.version))
+                              subject_scores=subject_scores, explanation=pred.explanation or [], model_version=pred.version,
+                              match=match.compute_match(exam, user.id, f, subject_scores, pred.score)))
             report.append((username, persona, pred.tier, pred.score))
         with open(o["report"], "w", newline="") as fh:
             w = csv.writer(fh)
